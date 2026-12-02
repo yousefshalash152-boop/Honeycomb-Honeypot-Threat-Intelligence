@@ -13,6 +13,22 @@ LOG = "cowrie-lab:/cowrie/cowrie-git/var/log/cowrie/cowrie.json"
 SCORE = (f"docker cp {LOG} /tmp/gui_lab.json >/dev/null && rm -f /tmp/gui.db && "
          f"{PY} -m honeycomb --input /tmp/gui_lab.json --db /tmp/gui.db --no-enrich run")
 LOCK = threading.Lock()
+DASH_DB = "/tmp/gui.db"   # the database that `analyze` rebuilds each run
+sys.path.insert(0, HERE)  # so `import make_dashboard` (same folder) works
+
+
+def render_dashboard():
+    """Live SOC dashboard, rebuilt from the current database on every request."""
+    with open(os.path.join(HERE, "dashboard.html"), encoding="utf-8") as f:
+        tpl = f.read()
+    try:
+        import make_dashboard
+        return make_dashboard.render(DASH_DB, tpl)
+    except Exception as e:   # before the first analyze, or any error: show the template
+        print("dashboard render skipped:", e)
+        return tpl
+
+
 LABELS = {"login_success": "Login succeeded", "recon_commands": "Reconnaissance commands",
           "file_download": "File download", "persistence_attempt": "Persistence attempt",
           "login_brute_force": "Brute-force login", "bad_ip_reputation": "Bad IP reputation",
@@ -182,6 +198,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/":
             with open(os.path.join(HERE, "demo_gui.html"), encoding="utf-8") as f:
                 self._send(200, f.read(), "text/html; charset=utf-8")
+        elif path == "/dashboard":
+            self._send(200, render_dashboard(), "text/html; charset=utf-8")
         elif path == "/api/status":
             self._send(200, json.dumps(state()), "application/json")
         else:
