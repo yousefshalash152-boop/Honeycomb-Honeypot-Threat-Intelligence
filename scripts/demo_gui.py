@@ -146,7 +146,7 @@ def verify():
     return res("ok", f"BLOCKED, {st['drops']} packets dropped", cmd, st["raw"])
 
 
-ACTIONS = {"attack2222": lambda: attack(ATK, 2222), "attack2223": lambda: attack(ATK_OPEN, 2223),
+ACTIONS = {"attack2222": lambda: attack(ATK, 2222),
            "analyze": analyze, "block": block, "unblock": unblock, "verify": verify}
 
 # --- Wazuh: write every defender action as one JSON line ---

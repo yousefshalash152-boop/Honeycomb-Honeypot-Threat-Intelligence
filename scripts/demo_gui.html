@@ -307,8 +307,7 @@ button.pill:hover{color:var(--text);border-color:var(--muted)}
 
           <!-- wires -->
           <path id="w1" class="wire flow" d="M 205 150 L 420 150"/>
-          <path id="w2" class="wire flow" d="M 580 150 C 650 150 650 82 720 82"/>
-          <path id="w3" class="wire flow" d="M 580 150 C 650 150 650 218 720 218"/>
+          <path id="w2" class="wire flow" d="M 580 150 L 720 150"/>
           <g id="packets"></g>
 
           <!-- attacker -->
@@ -335,21 +334,13 @@ button.pill:hover{color:var(--text);border-color:var(--muted)}
           <text x="500" y="244" text-anchor="middle" class="lbl-k">Firewall</text>
           <text x="500" y="264" text-anchor="middle" class="lbl-sub" id="fwSub">No rule for 10.77.0.2</text>
 
-          <!-- port 2222 -->
-          <g transform="translate(720 38)">
+          <!-- honeypot port -->
+          <g transform="translate(720 106)">
             <rect class="node-box" id="p1Box" width="250" height="88" rx="12"/>
             <rect id="p1Stripe" x="0" y="0" width="5" height="88" rx="2" fill="#36d399"/>
-            <text x="22" y="26" class="lbl-k">Port 2222 · protected</text>
+            <text x="22" y="26" class="lbl-k">Honeypot · port 2222</text>
             <text x="22" y="56" class="lbl-big" id="p1State" fill="#36d399">ACCEPTING</text>
-            <text x="22" y="76" class="lbl-sub" id="p1Sub">Stands for the real service</text>
-          </g>
-          <!-- port 2223 -->
-          <g transform="translate(720 174)">
-            <rect class="node-box" width="250" height="88" rx="12"/>
-            <rect x="0" y="0" width="5" height="88" rx="2" fill="#ffc53d"/>
-            <text x="22" y="26" class="lbl-k">Port 2223 · open trap</text>
-            <text x="22" y="56" class="lbl-big" fill="#ffc53d">ALWAYS OPEN</text>
-            <text x="22" y="76" class="lbl-sub">Never blocked, keeps recording</text>
+            <text x="22" y="76" class="lbl-sub" id="p1Sub">Receives the attack</text>
           </g>
         </svg>
       </div>
@@ -370,7 +361,7 @@ button.pill:hover{color:var(--text);border-color:var(--muted)}
 
   <!-- Captured commands -->
   <section aria-labelledby="c-h">
-    <div class="section-h"><h2 id="c-h">Captured by the trap</h2><span class="aside num" id="capCount">Commands the attacker typed inside the fake shell</span></div>
+    <div class="section-h"><h2 id="c-h">Captured by the honeypot</h2><span class="aside num" id="capCount">Commands the attacker typed inside the fake shell</span></div>
     <div class="panel" id="capList"><div class="empty"><b>Nothing captured yet</b>Run an attack and every command the attacker types appears here.</div></div>
   </section>
 
@@ -579,12 +570,11 @@ const ICONS = {
   trap:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 2l8 4.5v9L12 20l-8-4.5v-9z"/><circle cx="12" cy="11" r="2.5"/></svg>'
 };
 const ACTIONS = [
-  {id:"attack2222", n:1, title:"Attack port 2222", sub:"lab_attack_2222.sh", desc:"The scripted attacker logs in and runs commands on the protected port.", btn:"Run attack", cls:"c-att", icon:"attack", est:20, target:"p1"},
+  {id:"attack2222", n:1, title:"Launch the attack", sub:"brute-force + shell", desc:"The attacker brute-forces SSH, logs in, runs recon, downloads a file and plants an SSH key — all on the honeypot.", btn:"Run attack", cls:"c-att", icon:"attack", est:20, target:"p1"},
   {id:"analyze",   n:2, title:"Analyze attack",   sub:"copy log + pipeline", desc:"Scores the captured log: evidence, points and the final decision.", btn:"Analyze (score)", cls:"c-info", icon:"analyze", est:1},
   {id:"block",     n:3, title:"Block attacker",   sub:"restricted SSH key", desc:"Adds 10.77.0.2 to the block list. Port 2222 will drop its packets.", btn:"Block 10.77.0.2", cls:"c-bad", icon:"block", est:1},
   {id:"verify",    n:4, title:"Verify block",     sub:"firewall counter", desc:"Reads the firewall counter to prove packets were really dropped.", btn:"Verify", cls:"c-ok", icon:"verify", est:1},
-  {id:"unblock",   n:5, title:"Unblock (rollback)", sub:"one command", desc:"Removes 10.77.0.2 from the block list with one command.", btn:"Unblock 10.77.0.2", cls:"c-warn", icon:"unblock", est:1},
-  {id:"attack2223", n:6, title:"Attack port 2223", sub:"open trap", desc:"Attacks the open trap. It is never blocked, so it keeps recording.", btn:"Attack open trap", cls:"c-att", icon:"trap", est:20, target:"p2"}
+  {id:"unblock",   n:5, title:"Unblock (rollback)", sub:"one command", desc:"Removes 10.77.0.2 from the block list with one command.", btn:"Unblock 10.77.0.2", cls:"c-warn", icon:"unblock", est:1}
 ];
 const STEPS = [
   {a:"attack2222", t:"Attacker gets in",       cap:"The attacker logs in to port 2222 and runs commands."},
@@ -592,7 +582,6 @@ const STEPS = [
   {a:"block",      t:"Block the attacker",     cap:"The score crosses the line, so 10.77.0.2 is blocked."},
   {a:"attack2222", t:"Attack again: refused",  cap:"Same attack on 2222. This time it cannot get in."},
   {a:"verify",     t:"Prove the drop",         cap:"The firewall counter shows packets were really dropped."},
-  {a:"attack2223", t:"Trap still records",     cap:"Port 2223 stays open, so the honeypot keeps collecting."},
   {a:"unblock",    t:"Roll back",              cap:"One command removes the block."}
 ];
 const byId = Object.fromEntries(ACTIONS.map(a => [a.id, a]));
@@ -764,7 +753,7 @@ if(BLOCK_THRESHOLD != null){
 
 /* --- pipeline: how one attack becomes a block --- */
 const PIPE = [
-  {n:"Trap",     d:"Honeypot records the session"},
+  {n:"Honeypot", d:"Records the attacker session"},
   {n:"Log",      d:"Copied out of the trap"},
   {n:"Evidence", d:"Behaviours pulled from the log"},
   {n:"Rules",    d:"Each B-rule adds points"},
@@ -815,7 +804,6 @@ function renderFinale(){
     card("warn","Before the block", "Got in", FACTS.before ? `Logged in to port 2222 in ${FACTS.before.toFixed(1)} s` : "Logged in to port 2222") +
     card("bad","Analysis", FACTS.score ? `Score ${FACTS.score.score}` : "Scored", FACTS.score ? FACTS.score.decision : "Evidence collected") +
     card("ok","After the block", "Refused", FACTS.drops != null ? `${FACTS.drops} packets dropped by the firewall` : "Port 2222 dropped the attacker") +
-    card("info","Trap port 2223", "Still recording", "The honeypot keeps collecting data") +
     card("ok","Rollback", "One command", FACTS.rollback ? `Unblocked in ${FACTS.rollback.toFixed(1)} s` : "Block removed cleanly");
 }
 
