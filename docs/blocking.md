@@ -98,3 +98,26 @@ Attacker: simulated host `10.77.0.2` (network namespace).
 
     scripts/lab.sh down
     sudo systemctl stop ssh
+
+## Making the block actually drop traffic (important)
+
+`scripts/block_ip.sh` only adds and removes entries in the `honeycomb-block`
+ipset. A separate firewall rule has to match that set and drop the traffic.
+
+A rule in the `DOCKER-USER` chain works **only** for an attacker coming from
+outside Docker to a port published on all interfaces. It does **not** work when
+the honeypot port is published to one specific host IP (for example a Tailscale
+address like `100.x.y.z:2222`): that traffic is served through `docker-proxy`
+and never reaches `DOCKER-USER`, so the block silently does nothing.
+
+Install the rule in the `raw` table instead, which is traversed before
+conntrack, DNAT and `docker-proxy`:
+
+```bash
+sudo scripts/setup_block_rule.sh          # raw PREROUTING (external) + OUTPUT (same host / Tailscale)
+sudo scripts/setup_block_rule.sh --remove # take it down
+```
+
+Run this once after each reboot (iptables and ipset do not survive a reboot).
+`honeycomb approve` / `block_ip.sh` / `verify` are unchanged; they only touch
+the ipset, which this rule matches.
