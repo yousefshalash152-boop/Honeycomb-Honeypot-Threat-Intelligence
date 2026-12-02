@@ -59,16 +59,19 @@ CREATE TABLE IF NOT EXISTS campaign_sessions (
     PRIMARY KEY (campaign_id, session_id)
 );
 
--- Stage 3: Block decisions table for SOC analysis (Member 5 & 2)
+-- Stage 3: block decisions. Same columns as honeycomb/src/decisions.py
+-- (the approve command writes here), so a database made by `run` accepts
+-- `approve` without a schema clash.
 CREATE TABLE IF NOT EXISTS decisions (
-    decision_id TEXT PRIMARY KEY,
-    src_ip      TEXT NOT NULL,
-    action      TEXT NOT NULL,
-    reason      TEXT NOT NULL,
-    score       REAL,
-    status      TEXT NOT NULL DEFAULT 'PENDING',
-    decided_at  TEXT NOT NULL,
-    analyst     TEXT
+    decision_id  TEXT PRIMARY KEY,
+    ip           TEXT NOT NULL,
+    score        INTEGER NOT NULL,
+    reasons      TEXT NOT NULL,
+    approved_by  TEXT NOT NULL,
+    reason       TEXT NOT NULL,
+    decided_at   TEXT NOT NULL,
+    action       TEXT NOT NULL,
+    block_result TEXT NOT NULL
 );
 
 """
