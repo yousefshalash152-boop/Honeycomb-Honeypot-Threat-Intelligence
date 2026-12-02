@@ -5,8 +5,11 @@ Professional Cybersecurity SOC Dashboard:
 2. Attacker IP Details (Safe Plain-Text Command Inspection)
 3. Campaigns & Correlation (C1-C3 Multi-source Attack Tracking)
 """
+import json
 import os
 import sqlite3
+import sys
+
 import pandas as pd
 import streamlit as st
 
@@ -21,7 +24,11 @@ st.set_page_config(
 # Paths
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 PROJECT_ROOT = os.path.abspath(os.path.join(APP_DIR, ".."))
-DEFAULT_DB_PATH = os.path.join(PROJECT_ROOT, "honeycomb.db")
+# Same database `python -m honeycomb run` writes to (override with HONEYCOMB_DB).
+DEFAULT_DB_PATH = os.environ.get("HONEYCOMB_DB",
+                                 os.path.join(PROJECT_ROOT, "data", "honeycomb.db"))
+if PROJECT_ROOT not in sys.path:
+    sys.path.insert(0, PROJECT_ROOT)
 SAMPLE_LOG_PATH = os.path.join(PROJECT_ROOT, "tests", "sample.jsonl")
 
 # Helper: Database Connection
@@ -65,6 +72,31 @@ def seed_sample_data(db_path=DEFAULT_DB_PATH):
     conn.close()
     return res
 
+# Helper: scores + decisions (same scoring as the CLI, no API calls)
+def _db_stamp(db_path=DEFAULT_DB_PATH):
+    try:
+        return os.path.getmtime(db_path)
+    except OSError:
+        return 0
+
+
+@st.cache_data(show_spinner=False)
+def load_scores(db_path, stamp):
+    from honeycomb.src.pipeline import score_database
+    os.chdir(PROJECT_ROOT)  # config/scoring.yaml is read relative to the repo
+    return score_database(db_path, enrich=False)
+
+
+def load_decisions(conn):
+    try:
+        return pd.read_sql_query(
+            'SELECT decided_at AS "When (UTC)", ip AS "IP", action AS "Action", '
+            'approved_by AS "Approved by", reason AS "Reason", score AS "Score", '
+            'block_result AS "Block result" FROM decisions ORDER BY decided_at DESC', conn)
+    except Exception:
+        return pd.DataFrame()
+
+
 # ==============================================================================
 # SIDEBAR
 # ==============================================================================
@@ -103,8 +135,10 @@ with st.sidebar:
                 st.success(f"Loaded {res['inserted']} events successfully!")
                 st.rerun()
 
-    st.markdown("---")
-    st.caption("**Role:** Member 2 (Data Pipeline & SIEM)\n\n**Engineer:** Ibrahim Saeed\n\n**Branch:** `feature/dashboard-streamlit`")
+    if st.button("🔄 Refresh data"):
+        load_scores.clear()
+        st.rerun()
+    st.caption(f"DB: {DEFAULT_DB_PATH}")
 
 # Ensure DB has data before rendering pages
 if not is_db_ready():
@@ -136,6 +170,27 @@ if page == "📊 Overview":
         st.metric("🚪 Attacker Sessions", f"{total_sessions:,}")
     with col4:
         st.metric("🔑 Auth Attempts", f"{failed_logins} Failed / {success_logins} Success")
+
+    st.markdown("---")
+
+    # Risk ranking: the system's recommendation for every IP
+    st.subheader("🚨 Risk Ranking (Score out of 100)")
+    st.caption("Score from config/scoring.yaml. 70+ = block candidate (needs analyst approval), 40-69 = monitor.")
+    scores = load_scores(DEFAULT_DB_PATH, _db_stamp())
+    dec = load_decisions(conn)
+    last_block = {}
+    if not dec.empty:
+        for _, d in dec.iloc[::-1].iterrows():
+            last_block[d["IP"]] = f'{d["Action"]} ({d["Block result"]})'
+    df_risk = pd.DataFrame([{
+        "IP": r["ip"], "Score": r["score"], "Recommendation": r["action"],
+        "Reasons": "; ".join(f'+{e["points"]} {e["reason"]}' for e in r["evidence"]),
+        "Analyst decision": last_block.get(r["ip"], "-"),
+    } for r in scores[:15]])
+    st.dataframe(df_risk, use_container_width=True, hide_index=True)
+    if not dec.empty:
+        st.markdown("**Analyst decisions (approve log):**")
+        st.dataframe(dec, use_container_width=True, hide_index=True)
 
     st.markdown("---")
 
@@ -199,7 +254,9 @@ elif page == "🎯 Attacker IP Details":
     st.markdown("Detailed forensic investigation of individual attacker IPs and executed payloads.")
 
     conn = get_db_connection()
-    ips_list = [r[0] for r in conn.execute("SELECT DISTINCT src_ip FROM events ORDER BY src_ip").fetchall()]
+    scores = load_scores(DEFAULT_DB_PATH, _db_stamp())
+    score_of = {r["ip"]: r for r in scores}
+    ips_list = [r["ip"] for r in scores]  # most dangerous first
 
     selected_ip = st.selectbox("🔍 Select Attacker IP to Investigate:", ips_list)
 
@@ -220,6 +277,33 @@ elif page == "🎯 Attacker IP Details":
         c2.metric("Last Seen (UTC)", ip_stats["last_seen"][:19].replace("T", " ") if ip_stats["last_seen"] else "N/A")
         c3.metric("Total Events", ip_stats["total_events"])
         c4.metric("Active Sessions", ip_stats["total_sessions"])
+
+        st.markdown("---")
+
+        # Verdict: score, reasons, analyst decision, report
+        st.subheader("⚖️ Verdict")
+        r = score_of.get(selected_ip)
+        if r:
+            v1, v2 = st.columns([1, 3])
+            v1.metric("Score", f'{r["score"]}/100')
+            v1.metric("Recommendation", r["action"])
+            with v2:
+                st.markdown("**Why (each evidence type counts once):**")
+                st.dataframe(pd.DataFrame([{"Points": f'+{e["points"]}', "Evidence": e["reason"]}
+                                           for e in r["evidence"]]),
+                             use_container_width=True, hide_index=True)
+        dec = load_decisions(conn)
+        dec_ip = dec[dec["IP"] == selected_ip] if not dec.empty else dec
+        if dec_ip.empty:
+            st.info("No analyst decision yet. Approve with: "
+                    "python -m honeycomb approve <IP> --by NAME --reason TEXT")
+        else:
+            st.markdown("**Analyst decisions:**")
+            st.dataframe(dec_ip, use_container_width=True, hide_index=True)
+        from honeycomb.src.report import build_report
+        report_md = build_report(DEFAULT_DB_PATH, selected_ip, enrich=False)
+        st.download_button("📄 Download incident report (Markdown)", report_md,
+                           file_name=f"report_{selected_ip}.md", mime="text/markdown")
 
         st.markdown("---")
 
@@ -292,8 +376,10 @@ elif page == "🌐 Campaigns & Correlation":
             reason = camp["reason"]
 
             with st.expander(f"🚩 Campaign ID: `{cid}` — Rule: **{rule}** | Confidence: **{conf.upper()}**", expanded=True):
-                st.markdown(f"**Reason / Description:** {reason}")
-                st.markdown(f"**Digital Evidence Artifact:** `{evidence}`")
+                st.markdown("**Reason / Description:**")
+                st.text(reason)
+                st.markdown("**Digital Evidence Artifact:**")
+                st.code(evidence)  # may contain attacker text: never render as markdown
 
                 # Show IPs and sessions involved
                 df_sessions = pd.read_sql_query("""
