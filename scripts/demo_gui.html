@@ -501,7 +501,7 @@ async function simulate(id){
       await wait(350);
       if(SIM.blocked) return {tone:"info", summary:"Already blocked, nothing changed", command:`ssh -i ~/.ssh/block_key lab-fw block ${LAB_IP}`, output:`${LAB_IP} is already in the block list.`};
       SIM.blocked = true; SIM.drops = 0; SIM.expiresAt = Date.now() + 60*60*1000;
-      return {tone:"ok", summary:"Blocked 10.77.0.2 on port 2222 (port 2223 stays open)", command:`ssh -i ~/.ssh/block_key lab-fw block ${LAB_IP}`, output:`added ${LAB_IP} to honeycomb_block (timeout 3600s)\nrule: tcp dport 2222 ip saddr @honeycomb_block drop`};
+      return {tone:"ok", summary:"Blocked 10.77.0.2 on port 2222", command:`ssh -i ~/.ssh/block_key lab-fw block ${LAB_IP}`, output:`added ${LAB_IP} to honeycomb_block (timeout 3600s)\nrule: tcp dport 2222 ip saddr @honeycomb_block drop`};
     }
     case "verify": {
       await wait(350);

@@ -125,7 +125,7 @@ def toggle(fn, ok_text, cmd):
 
 
 def block():
-    return toggle("block_ip", "Blocked 10.77.0.2 on port 2222 (port 2223 stays open)",
+    return toggle("block_ip", "Blocked 10.77.0.2 on port 2222",
                   f"ssh -i ~/.ssh/honeycomb_blocker honeycomb-blocker@127.0.0.1 block {IP}")
 
 
