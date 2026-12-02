@@ -169,3 +169,14 @@ def test_build_behaviors_twice_gives_same_rows(tmp_path):
     n2 = build_behaviors(conn)
     rows2 = conn.execute("SELECT * FROM behaviors ORDER BY 1,2").fetchall()
     assert n1 == n2 == len(rows1) and rows1 == rows2
+
+
+def test_brute_force_spread_over_many_sessions_counts_per_ip():
+    """hydra opens a new connection every few guesses: 3 sessions x 2 failures."""
+    from honeycomb.src.behavior import ip_brute_force
+    sessions = {f"s{i}": [{"event_type": "cowrie.login.failed", "src_ip": "198.51.100.5"}] * 2
+                for i in range(3)}
+    sessions["other"] = [{"event_type": "cowrie.login.failed", "src_ip": "192.0.2.1"}] * 2
+    found = ip_brute_force(sessions)
+    assert set(found) == {"198.51.100.5"}
+    assert "6 failed logins across 3 sessions" == found["198.51.100.5"]

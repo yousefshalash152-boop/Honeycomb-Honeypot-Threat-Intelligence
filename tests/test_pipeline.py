@@ -61,3 +61,19 @@ def test_campaign_members_get_plus_10(tmp_path):
         assert any(e["reason"].startswith("campaign_member") and e["points"] == 10
                    for e in by_ip[ip]["evidence"])
     assert by_ip["198.51.100.7"]["score"] == 45  # S2: no campaign, no bonus
+
+
+def test_hydra_style_brute_force_scores_per_ip(tmp_path):
+    import json as _json
+    from honeycomb.src.pipeline import run_pipeline
+    lines = []
+    for s in range(4):  # 4 connections, 2 wrong passwords each, then a login + recon
+        for k in range(2):
+            lines.append({"eventid": "cowrie.login.failed", "src_ip": "198.51.100.66",
+                          "session": f"hyd{s}", "username": "root", "password": f"p{s}{k}",
+                          "timestamp": f"2026-12-02T10:00:{s*10+k:02d}.000000Z"})
+    log = tmp_path / "hydra.jsonl"
+    log.write_text("\n".join(_json.dumps(l) for l in lines) + "\n")
+    res = run_pipeline(str(log), str(tmp_path / "h.db"), enrich=False, out=lambda *_: None)
+    r = {x["ip"]: x for x in res}["198.51.100.66"]
+    assert any("login_brute_force" in e["reason"] for e in r["evidence"])
