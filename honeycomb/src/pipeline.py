@@ -8,7 +8,7 @@ from collections import defaultdict
 
 from honeycomb.src.analysis.enrichment import enrich_iocs
 from honeycomb.src.analysis.ioc_extractor import extract_iocs
-from honeycomb.src.behavior import detect_behaviors
+from honeycomb.src.behavior import detect_behaviors, ip_brute_force
 from honeycomb.src.campaigns_db import build_campaigns
 from honeycomb.src.scoring import load_config, load_whitelist, score_ip
 from honeycomb.src.storage.loader import load_file
@@ -63,6 +63,8 @@ def _analyze(conn, db_path, enrich):
         hits = detect_behaviors(events, session_id=sid)
         total += len(hits)
         behaviors_of_ip[ip_of_session[sid]].update(h["rule_id"] for h in hits)
+    for ip in ip_brute_force(sessions):  # guesses spread over many connections
+        behaviors_of_ip[ip].add("B01")
 
     campaigns = build_campaigns(conn)
     campaign_ips = {r[0] for r in conn.execute(

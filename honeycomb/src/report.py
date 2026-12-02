@@ -11,7 +11,7 @@ import sqlite3
 from collections import defaultdict
 from datetime import datetime, timezone
 
-from honeycomb.src.behavior import detect_behaviors
+from honeycomb.src.behavior import RULES, detect_behaviors, ip_brute_force
 from honeycomb.src.pipeline import score_database
 
 
@@ -61,6 +61,12 @@ def build_report(db_path, ip, enrich=False, now=None):
         hits = []
         for sid, evs in sessions.items():
             hits.extend(detect_behaviors(evs, session_id=sid))
+        spread = ip_brute_force(sessions).get(ip)
+        if spread and not any(h["rule_id"] == "B01" for h in hits):
+            group, tech, tactic = RULES["B01"]
+            hits.append({"session_id": "(all sessions)", "rule_id": "B01",
+                         "behavior": group, "technique_id": tech,
+                         "tactic": tactic, "evidence": spread, "event_id": None})
         campaigns = _rows(conn, """
             SELECT c.campaign_id, c.rule, c.confidence, c.reason,
                    COUNT(DISTINCT cs2.src_ip) AS n_ips,

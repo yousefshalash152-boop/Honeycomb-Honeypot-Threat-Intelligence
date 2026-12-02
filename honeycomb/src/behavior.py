@@ -153,6 +153,25 @@ def detect_behaviors(events, session_id=None):
     return sorted(hits.values(), key=lambda h: h["rule_id"])
 
 
+def ip_brute_force(events_by_session, min_failed=B01_MIN_FAILED):
+    """B01 at IP level: {ip: evidence} for IPs with >= min_failed failed logins
+    summed over ALL their sessions.
+
+    Real tools (hydra, bots) open a new SSH connection every few guesses, so
+    no single session reaches the per-session threshold even during a heavy
+    brute force. Scoring is per IP, so the guesses are counted per IP too.
+    """
+    failed = {}
+    sessions = {}
+    for sid, events in events_by_session.items():
+        for e in events:
+            if e.get("event_type") == "cowrie.login.failed" and e.get("src_ip"):
+                failed[e["src_ip"]] = failed.get(e["src_ip"], 0) + 1
+                sessions.setdefault(e["src_ip"], set()).add(sid)
+    return {ip: f"{n} failed logins across {len(sessions[ip])} sessions"
+            for ip, n in failed.items() if n >= min_failed}
+
+
 # ---- database side -----------------------------------------------------------
 # PROPOSAL: agree on this table with Member 2 (schema owner) and Member 5
 # (scoring reads it) before merging, same as campaigns_db.py.
