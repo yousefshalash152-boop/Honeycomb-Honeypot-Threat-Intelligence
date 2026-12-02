@@ -113,3 +113,17 @@ def test_failed_block_is_still_logged(db):
     assert d["block_result"].startswith("failed:")
     (row,) = rows(db)
     assert row["block_result"].startswith("failed:") and "host down" in row["block_result"]
+
+
+def test_approve_works_on_a_database_made_by_run(tmp_path, monkeypatch):
+    """Regression: schema.py and decisions.py must agree on the decisions table."""
+    from honeycomb.src.pipeline import run_pipeline
+
+    db = str(tmp_path / "h.db")
+    run_pipeline("tests/sample.jsonl", db, enrich=False, out=lambda *_: None)
+    monkeypatch.setattr(decisions, "score_database",
+                        fake_scores(ip="203.0.113.10", score=90))
+    d = approve(db, "203.0.113.10", "analyst", "lab test", enrich=False,
+                blocker=FakeBlocker())
+    assert d["block_result"] == "blocked"
+    assert rows(db)[0]["approved_by"] == "analyst"

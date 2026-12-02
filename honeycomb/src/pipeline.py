@@ -1,7 +1,7 @@
 """Stage 2 - the real pipeline behind `python -m honeycomb run --input FILE`.
 
 load -> IOCs -> enrich -> behavior -> correlate -> score.
-Steps 9 (decide) and 10 (report) are wired in later stages.
+Step 9 is `honeycomb approve`, step 10 is `honeycomb report <IP>`.
 """
 import sqlite3
 from collections import defaultdict
@@ -127,5 +127,5 @@ def run_pipeline(log_path, db_path, enrich=True, out=print):
         for e in r["evidence"]:
             out(f"        +{e['points']:<3} {e['reason']}")
     out("[9] decide: use  python -m honeycomb approve <IP> --by NAME --reason TEXT")
-    out("[10] report: not implemented yet")
+    out("[10] report: use  python -m honeycomb report <IP> --db DB --output reports/<IP>.md")
     return results

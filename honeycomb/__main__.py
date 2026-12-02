@@ -5,6 +5,7 @@
     python -m honeycomb verify 203.0.113.45              (is this IP really blocked?)
     python -m honeycomb approve 203.0.113.45 --by NAME --reason "TEXT" --db X.db
     python -m honeycomb export-iocs --db X.db --output iocs.csv
+    python -m honeycomb report 203.0.113.45 --db X.db [--output report.md]
 """
 import argparse
 import os
@@ -65,11 +66,31 @@ def _approve(args) -> int:
     return 0 if d["block_result"] == "blocked" else 1
 
 
+def _report(args) -> int:
+    from honeycomb.src.report import build_report
+    if not args.ip:
+        print("report needs an IP:  python -m honeycomb report <IP> --db X.db")
+        return 2
+    try:
+        text = build_report(args.db, args.ip, enrich=not args.no_enrich)
+    except KeyError as exc:
+        print(f"ERROR: {exc.args[0]}")
+        return 1
+    if args.output:
+        from pathlib import Path
+        Path(args.output).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.output).write_text(text, encoding="utf-8")
+        print(f"Report for {args.ip} written to {args.output}")
+    else:
+        print(text)
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(prog="honeycomb")
-    parser.add_argument("command", choices=["run", "verify", "approve", "export-iocs"],
-                        help="run the pipeline, verify a block, approve a block, or export IOCs")
-    parser.add_argument("ip", nargs="?", help="IP to check (verify only)")
+    parser.add_argument("command", choices=["run", "verify", "approve", "export-iocs", "report"],
+                        help="run the pipeline, verify/approve a block, export IOCs, or write an incident report")
+    parser.add_argument("ip", nargs="?", help="IP for verify, approve or report")
     parser.add_argument("--by", help="approver's name (approve only, required)")
     parser.add_argument("--reason", help="why the block is approved (approve only, required)")
     parser.add_argument("--input", help="Cowrie JSON-lines log file to process")
@@ -85,13 +106,15 @@ def main() -> int:
                         help="restricted ssh private key for verify")
     parser.add_argument("--port", type=int, default=22,
                         help="ssh port of the blocking host for verify")
-    parser.add_argument("--output", help="CSV output path (export-iocs only, required)")
+    parser.add_argument("--output", help="output path (export-iocs: CSV, required; report: Markdown, optional)")
     args = parser.parse_args()
 
     if args.command == "verify":
         return _verify(args)
     if args.command == "approve":
         return _approve(args)
+    if args.command == "report":
+        return _report(args)
     if args.command == "export-iocs":
         if not args.output:
             parser.error("export-iocs requires --output")
