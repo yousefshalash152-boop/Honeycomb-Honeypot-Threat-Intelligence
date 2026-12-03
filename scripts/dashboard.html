@@ -279,14 +279,14 @@
     <section class="grid">
       <div class="card col4">
         <div class="ch"><h3>Threat Actor</h3><span class="eye">profile</span></div>
-        <div style="font-family:var(--m);font-size:22px;letter-spacing:.5px">100.110.169.1</div>
+        <div id="actorIP" style="font-family:var(--m);font-size:22px;letter-spacing:.5px">100.110.169.1</div>
         <div class="mut" style="font-size:12px;margin-top:4px">SSH honeypot intruder · lab tailnet</div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:16px">
-          <div class="ir" style="flex-direction:column;gap:2px"><span class="k">Threat score</span><span class="v" style="color:#ff92a6;font-size:18px">70 / 100</span></div>
-          <div class="ir" style="flex-direction:column;gap:2px"><span class="k">Status</span><span class="v" style="color:#ff92a6;font-size:14px">BLOCKED · 7d</span></div>
-          <div class="ir" style="flex-direction:column;gap:2px"><span class="k">Sessions</span><span class="v">1</span></div>
-          <div class="ir" style="flex-direction:column;gap:2px"><span class="k">Events</span><span class="v">35</span></div>
-          <div class="ir" style="flex-direction:column;gap:2px"><span class="k">Credentials</span><span class="v">admin / password</span></div>
+          <div class="ir" style="flex-direction:column;gap:2px"><span class="k">Threat score</span><span class="v" id="actorScore" style="color:#ff92a6;font-size:18px">70 / 100</span></div>
+          <div class="ir" style="flex-direction:column;gap:2px"><span class="k">Status</span><span class="v" id="actorStatus" style="color:#ff92a6;font-size:14px">BLOCKED · 7d</span></div>
+          <div class="ir" style="flex-direction:column;gap:2px"><span class="k">Sessions</span><span class="v" id="actorSessions">1</span></div>
+          <div class="ir" style="flex-direction:column;gap:2px"><span class="k">Events</span><span class="v" id="actorEvents">35</span></div>
+          <div class="ir" style="flex-direction:column;gap:2px"><span class="k">Credentials</span><span class="v" id="actorCreds">admin / password</span></div>
           <div class="ir" style="flex-direction:column;gap:2px"><span class="k">Reputation</span><span class="v">lab (not public)</span></div>
         </div>
       </div>
@@ -452,6 +452,20 @@ if(DD.ip){
   const de=document.getElementById('detEye'); if(de) de.textContent = `live · honeypot ${IP}`;
   const rt=document.getElementById('repTitle'); if(rt) rt.textContent = `Incident Report — ${IP}`;
   const le=document.getElementById('logEye'); if(le) le.textContent = `cowrie · ${IP} · ${DD.events||0} events`;
+  // ---- threat actor profile (keep in sync with the top IP) ----
+  const set=(id,txt)=>{const el=document.getElementById(id); if(el) el.textContent=txt;};
+  const credIoc = (DD.ioc||[]).find(i=>/credential/i.test(i[0]));
+  const creds = DD.creds || (credIoc ? String(credIoc[1]).replace(/\s*\(accepted\)\s*$/i,'') : '—');
+  const statusTxt = blocked ? 'BLOCKED · 7d' : (SCORE>=70 ? 'BLOCK CANDIDATE' : (SCORE>=40 ? 'MONITORED' : 'LOGGED'));
+  const hot = blocked || SCORE>=70;
+  set('actorIP', IP);
+  set('actorScore', `${SCORE} / 100`);
+  const as=document.getElementById('actorScore'); if(as) as.style.color = hot ? '#ff92a6' : '#ffd874';
+  set('actorStatus', statusTxt);
+  const st=document.getElementById('actorStatus'); if(st) st.style.color = hot ? '#ff92a6' : '#ffd874';
+  if(DD.sessions!=null) set('actorSessions', String(DD.sessions));
+  set('actorEvents', String(DD.events||0));
+  set('actorCreds', creds);
 }
 
 // ---- tab switching ----

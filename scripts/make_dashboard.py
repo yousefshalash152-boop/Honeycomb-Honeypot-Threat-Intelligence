@@ -182,6 +182,8 @@ def build_data(db_path):
     last = next((d for d in reversed(decisions) if d["ip"] == ip), None)
     return {
         "ip": ip, "score": score, "events": len(tev),
+        "sessions": len({e.get("session_id") for e in tev if e.get("session_id")}),
+        "creds": creds or "-",
         "blocked": ip in blocked_ips,
         "gmeta": ("Threshold 70 · <b style='color:var(--fg)'>human-approved</b>"
                   if ip in blocked_ips else "Threshold 70 · awaiting review"),
