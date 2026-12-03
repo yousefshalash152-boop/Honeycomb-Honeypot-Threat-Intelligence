@@ -53,7 +53,7 @@ def _rows(conn, sql, args=()):
 
 def build_data(db_path):
     from honeycomb.src.pipeline import score_database
-    from honeycomb.src.behavior import detect_behaviors, ip_brute_force
+    from honeycomb.src.behavior import detect_behaviors
 
     scored = sorted(score_database(db_path, enrich=False),
                     key=lambda r: r["score"], reverse=True)
