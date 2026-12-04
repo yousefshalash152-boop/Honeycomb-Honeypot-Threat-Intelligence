@@ -4,6 +4,9 @@ import json, os, re, subprocess, sys, threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 IP = "10.77.0.2"
+SET = "honeycomb-block"
+ATT_NS = "attacker"
+HOST_IP = "172.30.0.1"
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 PY = sys.executable
@@ -49,12 +52,22 @@ def seconds_left(text):
 
 
 def state():
-    _, out = sh([PY, "-m", "honeycomb", "verify", IP], 30)
-    m = re.search(r"(NOT BLOCKED|BLOCKED)(?:\s+packets=(\d+) bytes=(\d+)\s+expires in (.+))?", out)
-    if not m:
-        return {"known": False, "blocked": False, "drops": 0, "expires_in": 0, "raw": out.strip()}
-    return {"known": True, "blocked": m.group(1) == "BLOCKED", "drops": int(m.group(2) or 0),
-            "expires_in": seconds_left(m.group(4)), "raw": out.strip()}
+    """Block state read straight from the ipset: the attacker is 'blocked' when it is a
+    member of honeycomb-block. The real-service rule then drops it on port 9000 only."""
+    _, out = sh(["sudo", "ipset", "list", SET], 15)
+    blocked, drops, expires = False, 0, 0
+    for line in out.splitlines():
+        if line.strip().startswith(IP):
+            blocked = True
+            m = re.search(r"timeout (\d+)", line)
+            if m:
+                expires = int(m.group(1))
+            m = re.search(r"packets (\d+)", line)
+            if m:
+                drops = int(m.group(1))
+    known = "Name:" in out or "Type:" in out
+    return {"known": known, "blocked": blocked, "drops": drops, "expires_in": expires,
+            "raw": out.strip()[-1500:]}
 
 
 def res(tone, summary, command, output, **extra):
@@ -125,29 +138,122 @@ def toggle(fn, ok_text, cmd):
 
 
 def block():
-    return toggle("block_ip", "Blocked 10.77.0.2 on port 2222",
-                  f"ssh -i ~/.ssh/honeycomb_blocker honeycomb-blocker@127.0.0.1 block {IP}")
+    cmd = "sudo ipset add honeycomb-block 10.77.0.2 -exist"
+    sh(["sudo", "ipset", "add", SET, IP, "-exist"], 15)
+    if state().get("blocked"):
+        return res("ok", "Blocked 10.77.0.2 — the real service (9000) now drops it", cmd,
+                   "added 10.77.0.2 to honeycomb-block.\nThe honeypot stays open and keeps recording; "
+                   "only the real production service refuses this IP.")
+    return res("bad", "Block did not take", cmd, "10.77.0.2 is not in honeycomb-block after the add.")
 
 
 def unblock():
-    return toggle("unblock_ip", "Unblocked 10.77.0.2 on port 2222",
-                  f"ssh -i ~/.ssh/honeycomb_blocker honeycomb-blocker@127.0.0.1 unblock {IP}")
+    cmd = "sudo ipset del honeycomb-block 10.77.0.2"
+    sh(["sudo", "ipset", "del", SET, IP], 15)
+    if not state().get("blocked"):
+        return res("ok", "Unblocked 10.77.0.2 — real service reachable again", cmd,
+                   "removed 10.77.0.2 from honeycomb-block.")
+    return res("bad", "Unblock did not take", cmd, "10.77.0.2 is still in honeycomb-block.")
+
+
+def _probe():
+    """From the attacker netns: the real service (9000) HTTP code and honeypot (2222) reachability."""
+    _, o9 = sh(["sudo", "ip", "netns", "exec", ATT_NS, "curl", "-s", "--max-time", "4",
+                "-o", "/dev/null", "-w", "%{http_code}", "http://%s:%d/" % (REAL_IP, REAL_PORT)], 12)
+    c9 = "".join(ch for ch in (o9 or "") if ch.isdigit())[-3:]
+    _, ohp = sh(["sudo", "ip", "netns", "exec", ATT_NS, "python3", "-c",
+                 "import socket;s=socket.socket();s.settimeout(3);"
+                 "print('OPEN' if s.connect_ex(('%s',2222))==0 else 'SHUT')" % HOST_IP], 12)
+    return c9, ("OPEN" in ohp)
 
 
 def verify():
     st = state()
-    cmd = f"python -m honeycomb verify {IP}"
-    if not st["known"]:
-        return res("bad", "Cannot read the firewall", cmd, st["raw"])
+    cmd = "attacker -> curl 9000 (real service) + connect 2222 (honeypot)"
+    c9, hp_open = _probe()
+    real_blocked = c9 in ("", "000")
+    detail = ("real service  10.77.0.1:9000  -> HTTP %s  (%s)\n"
+              "honeypot      172.30.0.1:2222 -> %s" %
+              (c9 or "000", "dropped" if real_blocked else "reachable",
+               "OPEN (still recording)" if hp_open else "unreachable"))
     if not st["blocked"]:
-        return res("bad", "NOT BLOCKED: 10.77.0.2 is not in the block list", cmd, st["raw"])
-    if st["drops"] == 0:
-        return res("ok", "BLOCKED, no attack attempted yet (0 packets)", cmd, st["raw"])
-    return res("ok", f"BLOCKED, {st['drops']} packets dropped", cmd, st["raw"])
+        return res("warn", "Attacker is not blocked yet", cmd, detail)
+    if real_blocked and hp_open:
+        return res("ok", "PROVEN: real service blocked, honeypot still open", cmd, detail)
+    if real_blocked:
+        return res("ok", "Real service drops the attacker (see honeypot check below)", cmd, detail)
+    return res("bad", "Real service still reachable — is port 9000 set up?", cmd, detail)
+
+
+REAL_IP, REAL_PORT = "10.77.0.1", 9000
+PRODAPP = os.path.expanduser("~/prodapp")
+REAL_PAGE = ("<!doctype html><meta charset=utf-8><title>ACME Corp - Production Portal</title>"
+             "<h1>ACME Corp &mdash; Production Portal</h1>"
+             "<p>Internal production service. Authorized staff only.</p>")
+
+
+def ensure_real_service():
+    """Bring up the protected 'real service' (port 9000) and the firewall rule that
+    drops blocked IPs there. Idempotent and best-effort; never fatal to the panel."""
+    try:
+        os.makedirs(PRODAPP, exist_ok=True)
+        idx = os.path.join(PRODAPP, "index.html")
+        if not os.path.exists(idx):
+            with open(idx, "w") as f:
+                f.write(REAL_PAGE)
+        import socket
+        s = socket.socket(); s.settimeout(0.4)
+        running = s.connect_ex((REAL_IP, REAL_PORT)) == 0; s.close()
+        if not running:
+            lf = open("/tmp/prodapp.log", "a")
+            subprocess.Popen([PY, "-m", "http.server", str(REAL_PORT), "--bind", REAL_IP,
+                              "--directory", PRODAPP], stdout=lf, stderr=lf, start_new_session=True)
+        subprocess.run(["sudo", "ipset", "create", "honeycomb-block", "hash:ip",
+                        "timeout", "604800", "counters", "-exist"], capture_output=True, timeout=10)
+        rule = ["-p", "tcp", "-d", REAL_IP, "--dport", str(REAL_PORT),
+                "-m", "set", "--match-set", "honeycomb-block", "src", "-j", "DROP"]
+        have = subprocess.run(["sudo", "iptables", "-C", "INPUT", *rule], capture_output=True, timeout=10)
+        if have.returncode != 0:
+            subprocess.run(["sudo", "iptables", "-I", "INPUT", "1", *rule], capture_output=True, timeout=10)
+        # keep the HONEYPOT open: drop any rule that would block the attacker on port 2222,
+        # so a block only ever reaches the real service (9000). Harmless if absent.
+        subprocess.run(["sudo", "iptables", "-D", "DOCKER-USER", "-p", "tcp", "-m", "conntrack",
+                        "--ctorigdstport", "2222", "-m", "set", "--match-set", SET, "src", "-j", "DROP"],
+                       capture_output=True, timeout=10)
+        for ch in ("PREROUTING", "OUTPUT"):
+            subprocess.run(["sudo", "iptables", "-t", "raw", "-D", ch, "-p", "tcp", "--dport", "2222",
+                            "-m", "set", "--match-set", SET, "src", "-j", "DROP"],
+                           capture_output=True, timeout=10)
+    except Exception as e:
+        print("real-service setup skipped:", e)
+
+
+def realcheck():
+    """Prove the block protects the REAL service: the attacker curls port 9000."""
+    cmd = "ip netns exec attacker curl --max-time 4 http://10.77.0.1:9000/"
+    _, out = sh(["sudo", "ip", "netns", "exec", "attacker", "curl", "-s", "--max-time", "4",
+                 "-o", "/dev/null", "-w", "%{http_code}", "http://%s:%d/" % (REAL_IP, REAL_PORT)], 12)
+    http = "".join(c for c in (out or "") if c.isdigit())[-3:]
+    blocked = state().get("blocked", False)
+    if http == "200":
+        return res("info", "Real service (port 9000) is REACHABLE by the attacker", cmd,
+                   "HTTP 200 from 10.77.0.1:9000 -- the production service is open.\n"
+                   "Block the attacker, then check again to see it dropped.")
+    if http in ("", "000"):
+        if blocked:
+            return res("ok", "PROTECTED: the real service (9000) drops the blocked attacker", cmd,
+                       "No HTTP response (connection dropped).\n"
+                       "10.77.0.2 is on the block list, so its packets to port 9000 are dropped -- "
+                       "while the honeypot keeps recording.")
+        return res("warn", "Real service (9000) is not answering", cmd,
+                   "No HTTP response and the attacker is NOT blocked.\n"
+                   "Start it first:  sudo bash ~/realservice.sh")
+    return res("info", "Real service returned HTTP %s" % http, cmd, (out or "").strip())
 
 
 ACTIONS = {"attack2222": lambda: attack(ATK, 2222),
-           "analyze": analyze, "block": block, "unblock": unblock, "verify": verify}
+           "analyze": analyze, "block": block, "unblock": unblock,
+           "verify": verify, "realcheck": realcheck}
 
 # --- Wazuh: write every defender action as one JSON line ---
 import os as _os, json as _json, datetime as _dt
@@ -224,5 +330,6 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    threading.Thread(target=ensure_real_service, daemon=True).start()
     print("Control panel: http://127.0.0.1:8088   (Ctrl+C to stop)")
     ThreadingHTTPServer(("127.0.0.1", 8088), Handler).serve_forever()
