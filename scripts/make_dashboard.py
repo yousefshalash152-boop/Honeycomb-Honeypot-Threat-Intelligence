@@ -179,12 +179,51 @@ def build_data(db_path):
     sev = [["Critical", buckets["crit"], PAL["crit"]], ["High", buckets["high"], PAL["high"]],
            ["Medium", buckets["med"], PAL["med"]], ["Low", buckets["low"], PAL["low"]]]
 
-    last = next((d for d in reversed(decisions) if d["ip"] == ip), None)
+    rfail = sum(1 for e in tev if e.get("event_type") == "cowrie.login.failed")
+    rok = sum(1 for e in tev if e.get("event_type") == "cowrie.login.success")
+    rcmd = sum(1 for e in tev if e.get("event_type") in ("cowrie.command.input", "cowrie.command.failed"))
+    rdl = sum(1 for e in tev if e.get("event_type") == "cowrie.session.file_download")
+    last = next((d for d in reversed(decisions) if d.get("ip") == ip), None)
+
+    # ---- threat-intel reputation (shows the enrichment feature honestly) ----
+    rep = ("Flagged malicious · threat intel" if any(e[0] == "bad_ip_reputation" for e in ev)
+           else "Internal lab IP · no public record")
+
+    # ---- verdict + decision log (real numbers, so every tab agrees) ----
+    is_blocked = ip in blocked_ips
+    recommendation = "Block candidate" if score >= 70 else ("Monitor" if score >= 40 else "Logged")
+    outcome = ("Blocked · 7-day reversible" if is_blocked
+               else "Scored %d · %s" % (score, "awaiting review" if score >= 70 else "observing"))
+    # Build a decision log straight from the stored decisions table when it has rows;
+    # otherwise synthesize one from the score so the tab is never empty.
+    declog = []
+    for d in decisions:
+        if d.get("ip") and d.get("ip") != ip:
+            continue
+        when = (d.get("decided_at") or "")[11:19] or "-"
+        br = (d.get("block_result") or "").lower()
+        if br == "blocked":
+            declog.append([when, "Firewall block", "ipset + iptables", "block", "blocked · 7d"])
+        elif br in ("unblocked", "removed"):
+            declog.append([when, "Rollback (unblock)", "one command", "allow", "unblocked"])
+        elif br:
+            declog.append([when, "Decision", "pipeline", "allow", br])
+    if not declog:
+        declog = [["-", "Detected & scored", "pipeline",
+                   "block" if score >= 70 else "allow",
+                   "%d · %s" % (score, recommendation.lower())]]
+        if is_blocked:
+            declog += [["-", "Human approval", "analyst review", "block", "approved"],
+                       ["-", "Firewall block", "ipset + iptables", "block", "blocked · 7d"]]
+
     return {
         "ip": ip, "score": score, "events": len(tev),
         "sessions": len({e.get("session_id") for e in tev if e.get("session_id")}),
         "creds": creds or "-",
-        "blocked": ip in blocked_ips,
+        "rfail": rfail, "rok": rok, "rcmd": rcmd, "rdl": rdl,
+        "recommendation": recommendation, "outcome": outcome, "declog": declog,
+        "rep": rep, "total_events": len(all_events), "attackers": len(scored),
+        "blocked": is_blocked,
         "gmeta": ("Threshold 70 · <b style='color:var(--fg)'>human-approved</b>"
                   if ip in blocked_ips else "Threshold 70 · awaiting review"),
         "kpis": kpis, "threat": threat, "sev": sev, "dets": dets,

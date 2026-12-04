@@ -228,7 +228,7 @@
 
     <!-- evidence breakdown -->
     <div class="card col6">
-      <div class="ch"><h3>Why it scored 70</h3><span class="eye">evidence · each counts once</span></div>
+      <div class="ch"><h3 id="scoreWhy">Why it scored 70</h3><span class="eye">evidence · each counts once</span></div>
       <div class="ev" id="evidence"></div>
     </div>
 
@@ -244,7 +244,7 @@
       <div style="overflow-x:auto">
       <table>
         <thead><tr><th>When (UTC)</th><th>Action</th><th>By</th><th>Result</th></tr></thead>
-        <tbody>
+        <tbody id="dashDeclog">
           <tr><td class="mono">20:02</td><td>Detected &amp; scored</td><td>pipeline</td><td><span class="pill block">70 · block candidate</span></td></tr>
           <tr><td class="mono">20:04</td><td>Human approval</td><td>analyst review</td><td><span class="pill block">approved</span></td></tr>
           <tr><td class="mono">20:04</td><td>Firewall block</td><td>ipset + iptables</td><td><span class="pill block">blocked · 7d</span></td></tr>
@@ -258,7 +258,7 @@
   </section>
 
   <div class="foot">Honeycomb Honeypot &amp; Threat-Intelligence · Cowrie SSH/Telnet → enrich → behavior → score → human decision → reversible block.
-    <br>Generated from <b>data/honeycomb.db</b> · <b>35 events</b> from <b>1 attacker</b> · <span class="mono">2026-12-02 20:05 UTC</span></div>
+    <br>Generated from <b>data/honeycomb.db</b> · <b id="footEvents">35 events</b> from <b id="footAttackers">1 attacker</b> · <span class="mono" id="footTime">2026-12-02 20:05 UTC</span></div>
   </div><!-- /view-dashboard -->
 
   <!-- ===== LOGS & EVENTS ===== -->
@@ -287,7 +287,7 @@
           <div class="ir" style="flex-direction:column;gap:2px"><span class="k">Sessions</span><span class="v" id="actorSessions">1</span></div>
           <div class="ir" style="flex-direction:column;gap:2px"><span class="k">Events</span><span class="v" id="actorEvents">35</span></div>
           <div class="ir" style="flex-direction:column;gap:2px"><span class="k">Credentials</span><span class="v" id="actorCreds">admin / password</span></div>
-          <div class="ir" style="flex-direction:column;gap:2px"><span class="k">Reputation</span><span class="v">lab (not public)</span></div>
+          <div class="ir" style="flex-direction:column;gap:2px"><span class="k">Reputation</span><span class="v" id="actorRep">lab (not public)</span></div>
         </div>
       </div>
       <div class="card col4">
@@ -310,14 +310,14 @@
       <h4 style="font-family:var(--d);font-size:13px;margin:0 0 9px;color:var(--accent)">1 · Verdict</h4>
       <div style="overflow-x:auto;margin-bottom:18px"><table>
         <thead><tr><th>Score</th><th>Recommendation</th><th>Human decision</th><th>Outcome</th></tr></thead>
-        <tbody><tr><td><b>70 / 100</b></td><td><span class="sev high">Block candidate</span></td>
-          <td>Human-approved</td><td><span class="pill block">● Blocked · 6 packets dropped</span></td></tr></tbody>
+        <tbody><tr><td><b id="repScore">70 / 100</b></td><td><span class="sev high" id="repRec">Block candidate</span></td>
+          <td id="repDecision">Human-approved</td><td><span class="pill block" id="repOutcome">● Blocked · 7-day reversible</span></td></tr></tbody>
       </table></div>
 
       <h4 style="font-family:var(--d);font-size:13px;margin:0 0 9px;color:var(--accent)">2 · Activity summary</h4>
       <div style="overflow-x:auto;margin-bottom:18px"><table>
         <thead><tr><th>Sessions</th><th>Events</th><th>Failed logins</th><th>Successful</th><th>Commands</th><th>Downloads</th></tr></thead>
-        <tbody><tr><td>1</td><td>35</td><td>Multiple</td><td>1</td><td>Several</td><td>1</td></tr></tbody>
+        <tbody><tr><td id="repSessions">1</td><td id="repEvents">35</td><td id="repFailed">Multiple</td><td id="repOk">1</td><td id="repCmd">Several</td><td id="repDl">1</td></tr></tbody>
       </table></div>
 
       <h4 style="font-family:var(--d);font-size:13px;margin:0 0 9px;color:var(--accent)">3 · Behaviors &amp; MITRE ATT&amp;CK</h4>
@@ -328,7 +328,7 @@
       <h4 style="font-family:var(--d);font-size:13px;margin:0 0 9px;color:var(--accent)">4 · Decision log</h4>
       <div style="overflow-x:auto"><table>
         <thead><tr><th>When (UTC)</th><th>Action</th><th>By</th><th>Result</th></tr></thead>
-        <tbody>
+        <tbody id="repDeclog">
           <tr><td class="mono">20:02</td><td>Detected &amp; scored</td><td>pipeline</td><td><span class="pill block">70 · block candidate</span></td></tr>
           <tr><td class="mono">20:04</td><td>Human approval</td><td>analyst review</td><td><span class="pill block">approved</span></td></tr>
           <tr><td class="mono">20:04</td><td>Firewall block</td><td>ipset + iptables</td><td><span class="pill block">blocked · 7d</span></td></tr>
@@ -449,6 +449,7 @@ gv.style.boxShadow = `inset 0 0 0 1px ${isBlock?'#f43f5e66':'#fbbf2466'}`;
 document.getElementById('gMeta').innerHTML = DD.gmeta ||
   `Threshold 70 · ${blocked?'<b style="color:var(--fg)">human-approved</b>':'awaiting review'}`;
 if(DD.ip){
+  const sw=document.getElementById('scoreWhy'); if(sw) sw.textContent = `Why it scored ${SCORE}`;
   const de=document.getElementById('detEye'); if(de) de.textContent = `live · honeypot ${IP}`;
   const rt=document.getElementById('repTitle'); if(rt) rt.textContent = `Incident Report — ${IP}`;
   const le=document.getElementById('logEye'); if(le) le.textContent = `cowrie · ${IP} · ${DD.events||0} events`;
@@ -466,6 +467,35 @@ if(DD.ip){
   if(DD.sessions!=null) set('actorSessions', String(DD.sessions));
   set('actorEvents', String(DD.events||0));
   set('actorCreds', creds);
+  if(DD.rep) set('actorRep', DD.rep);
+
+  // ---- reports tab: verdict + activity summary (real numbers, every tab agrees) ----
+  const rec = DD.recommendation || (SCORE>=70?'Block candidate':(SCORE>=40?'Monitor':'Logged'));
+  set('repScore', `${SCORE} / 100`);
+  const rr=document.getElementById('repRec');
+  if(rr){ rr.textContent = rec; rr.className = 'sev ' + (SCORE>=70?'high':(SCORE>=40?'med':'low')); }
+  set('repDecision', blocked ? 'Human-approved' : 'Awaiting review');
+  const ro=document.getElementById('repOutcome');
+  if(ro){ ro.textContent = '● ' + (DD.outcome || statusTxt); ro.className = 'pill ' + (blocked?'block':'allow'); }
+  if(DD.sessions!=null) set('repSessions', String(DD.sessions));
+  set('repEvents', String(DD.events||0));
+  if(DD.rfail!=null) set('repFailed', String(DD.rfail));
+  if(DD.rok!=null) set('repOk', String(DD.rok));
+  if(DD.rcmd!=null) set('repCmd', String(DD.rcmd));
+  if(DD.rdl!=null) set('repDl', String(DD.rdl));
+
+  // ---- footer counts (keep in step with the KPIs) ----
+  if(DD.total_events!=null) set('footEvents', `${DD.total_events} events`);
+  if(DD.attackers!=null) set('footAttackers', `${DD.attackers} attacker${DD.attackers==1?'':'s'}`);
+  try{ set('footTime', new Date().toISOString().slice(0,16).replace('T',' ')+' UTC'); }catch(e){}
+
+  // ---- decision log (both the dashboard card and the report), from stored decisions ----
+  if(DD.declog && DD.declog.length){
+    const rows = DD.declog.map(d=>`
+      <tr><td class="mono">${d[0]}</td><td>${d[1]}</td><td>${d[2]}</td>
+        <td><span class="pill ${d[3]==='block'?'block':'allow'}">${d[4]}</span></td></tr>`).join('');
+    ['dashDeclog','repDeclog'].forEach(id=>{const el=document.getElementById(id); if(el) el.innerHTML=rows;});
+  }
 }
 
 // ---- tab switching ----

@@ -207,7 +207,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         origin = self.headers.get("Origin")
-        if origin and origin != "http://127.0.0.1:8088":
+        allowed = ("http://127.0.0.1:8088", "http://localhost:8088")
+        if origin and origin not in allowed:
             self._send(403, "{}", "application/json")
             return
         name = self.path.rsplit("/", 1)[-1]
